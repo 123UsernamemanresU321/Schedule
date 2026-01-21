@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#2a9d8f">
+  <meta name="description" content="Timetable Pro - A static, offline-ready school timetable web app with live progress tracking.">
   <title>Timetable Pro</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.svg">
@@ -11,6 +12,14 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a href="#main" class="skip-link">Skip to main content</a>
+  
+  <div id="updateToast" class="update-toast hidden" role="alert" aria-live="assertive">
+    <span>New version available!</span>
+    <button type="button" id="updateRefresh" class="pill-button">Refresh</button>
+    <button type="button" id="updateDismiss" class="ghost-button" aria-label="Dismiss">✕</button>
+  </div>
+
   <header class="app-header">
     <div class="brand">
       <div class="logo" aria-hidden="true">TP</div>
@@ -31,7 +40,7 @@
     </div>
   </header>
 
-  <main class="app-main">
+  <main class="app-main" id="main">
     <section class="column column-left">
       <article class="card now-card" aria-live="polite">
         <div class="card-header">
@@ -41,7 +50,7 @@
         <div class="card-body">
           <div class="headline" id="nowTitle">Loading</div>
           <div class="subline" id="nowMeta"></div>
-          <div class="progress-track" id="nowProgressTrack" role="progressbar" aria-label="Current slot progress" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-track" id="nowProgressTrack" role="progressbar" aria-label="Current slot progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="progress-fill" id="nowProgress"></div>
           </div>
           <div class="countdown" id="nowCountdown"></div>
@@ -74,6 +83,12 @@
           <label class="toggle">
             <input type="checkbox" id="hideFree">
             <span>Hide free periods</span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="bellAlertToggle">
+            <span>🔔 Bell alerts</span>
           </label>
         </div>
         <div class="tool-row">
@@ -150,6 +165,7 @@
           <div class="manage-block">
             <h3>Import and export</h3>
             <button class="pill-button" id="exportBtn" type="button">Export JSON</button>
+            <button class="pill-button" id="exportIcsBtn" type="button">Export .ics</button>
             <label class="file-input">
               <input type="file" id="importFile" accept="application/json">
               <span>Import JSON</span>
@@ -183,11 +199,11 @@
     </section>
   </main>
 
-  <dialog id="editorDialog" aria-labelledby="editorTitle">
+  <dialog id="editorDialog" aria-labelledby="editorTitle" aria-modal="true" role="dialog">
     <form id="editorForm" method="dialog">
       <div class="dialog-header">
         <h2 id="editorTitle">Edit slot</h2>
-        <button type="button" id="editorClose" class="ghost-button" aria-label="Close">Close</button>
+        <button type="button" id="editorClose" class="ghost-button" aria-label="Close">✕</button>
       </div>
       <div class="dialog-body">
         <p id="editorSlotInfo" class="muted"></p>

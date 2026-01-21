@@ -77,7 +77,8 @@
       hideFree: false,
       hideNonMatches: false,
       filterText: "",
-      examMode: false
+      examMode: false,
+      bellAlerts: false
     }
   };
 
@@ -93,12 +94,16 @@
     currentDayKey: null,
     currentSlotId: null,
     currentCell: null,
-    todayItems: {}
+    todayItems: {},
+    lastProgressPercent: -1
   };
 
   const dom = {};
   let state = loadState();
   let deferredInstallPrompt = null;
+  let editorTriggerElement = null;
+  let bellCheckInterval = null;
+  let lastBellMinute = -1;
 
   init();
 
@@ -115,6 +120,8 @@
     attachListeners();
     updateClockAndStatus();
     setInterval(updateClockAndStatus, 1000);
+    // Check for bell alerts every 10 seconds
+    bellCheckInterval = setInterval(checkBellAlert, 10000);
     registerServiceWorker();
   }
 
@@ -175,6 +182,11 @@
     dom.editorCancel = document.getElementById("editorCancel");
     dom.editorClose = document.getElementById("editorClose");
     dom.themeRadios = Array.from(document.querySelectorAll("input[name='theme']"));
+    dom.bellAlertToggle = document.getElementById("bellAlertToggle");
+    dom.exportIcsBtn = document.getElementById("exportIcsBtn");
+    dom.updateToast = document.getElementById("updateToast");
+    dom.updateRefresh = document.getElementById("updateRefresh");
+    dom.updateDismiss = document.getElementById("updateDismiss");
   }
 
   function buildWeekGrid() {
@@ -740,6 +752,36 @@
     } else if (mediaQuery.addListener) {
       mediaQuery.addListener(mediaHandler);
     }
+
+    // Bell alerts toggle
+    if (dom.bellAlertToggle) {
+      dom.bellAlertToggle.checked = state.preferences.bellAlerts;
+      dom.bellAlertToggle.addEventListener("change", (event) => {
+        state.preferences.bellAlerts = event.target.checked;
+        saveState();
+        if (event.target.checked) {
+          requestNotificationPermission();
+        }
+      });
+    }
+
+    // ICS Export
+    if (dom.exportIcsBtn) {
+      dom.exportIcsBtn.addEventListener("click", exportIcs);
+    }
+
+    // Update toast handlers
+    if (dom.updateRefresh) {
+      dom.updateRefresh.addEventListener("click", () => {
+        window.location.reload();
+      });
+    }
+    if (dom.updateDismiss) {
+      dom.updateDismiss.addEventListener("click", hideUpdateToast);
+    }
+
+    // Modal focus trap
+    dom.editorDialog.addEventListener("keydown", handleModalKeydown);
   }
 
   function applyFilters() {
@@ -829,7 +871,8 @@
     dom.tabToday.setAttribute("aria-selected", isWeek ? "false" : "true");
   }
 
-  function openEditor(dayKey, slotId) {
+  function openEditor(dayKey, slotId, triggerEl) {
+    editorTriggerElement = triggerEl || document.activeElement;
     const slot = slotMap[slotId];
     const entry = getEntry(dayKey, slotId);
     const dayLabel = DAYS.find((d) => d.key === dayKey).label;
@@ -865,6 +908,11 @@
     } else {
       dom.editorDialog.setAttribute("open", "true");
     }
+    // Focus first enabled input
+    requestAnimationFrame(() => {
+      const firstInput = dom.editorDialog.querySelector('input:not(:disabled), textarea:not(:disabled)');
+      if (firstInput) firstInput.focus();
+    });
   }
 
   function closeEditor() {
@@ -873,6 +921,11 @@
     } else {
       dom.editorDialog.removeAttribute("open");
     }
+    // Restore focus to trigger element
+    if (editorTriggerElement && typeof editorTriggerElement.focus === 'function') {
+      editorTriggerElement.focus();
+    }
+    editorTriggerElement = null;
   }
 
   function handleEditorSave(event) {
@@ -1071,11 +1124,35 @@
   }
 
   function registerServiceWorker() {
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js");
-      });
-    }
+    if (!('serviceWorker' in navigator)) return;
+
+    window.addEventListener('load', async () => {
+      try {
+        const registration = await navigator.serviceWorker.register('./sw.js');
+
+        // Check for updates
+        registration.addEventListener('updatefound', () => {
+          const newWorker = registration.installing;
+          if (!newWorker) return;
+
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              // New SW installed, show update toast
+              showUpdateToast();
+            }
+          });
+        });
+
+        // Listen for SW messages
+        navigator.serviceWorker.addEventListener('message', (event) => {
+          if (event.data && event.data.type === 'UPDATE_AVAILABLE') {
+            showUpdateToast();
+          }
+        });
+      } catch (error) {
+        console.warn('SW registration failed:', error);
+      }
+    });
   }
 
   function loadState() {
@@ -1363,4 +1440,149 @@
     }
     return value.trim();
   }
+
+  // Modal focus trap keyboard handler
+  function handleModalKeydown(event) {
+    if (!dom.editorDialog.open) return;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeEditor();
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      const focusable = dom.editorDialog.querySelectorAll(
+        'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])'
+      );
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
+  // ICS Calendar export
+  function exportIcs() {
+    const now = new Date();
+    const dayKey = getDayKey(now);
+    if (!dayKey) {
+      alert('ICS export only works on school days.');
+      return;
+    }
+
+    const icsLines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Timetable Pro//EN',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH'
+    ];
+
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    slots.forEach(slot => {
+      if (!isClassSlot(slot)) return;
+      const entry = getEntry(dayKey, slot.id);
+      if (!entry || !entry.subject) return;
+
+      const startDate = new Date(today);
+      startDate.setHours(Math.floor(slot.start / 60), slot.start % 60, 0, 0);
+      const endDate = new Date(today);
+      endDate.setHours(Math.floor(slot.end / 60), slot.end % 60, 0, 0);
+
+      icsLines.push('BEGIN:VEVENT');
+      icsLines.push(`DTSTART:${formatIcsDate(startDate)}`);
+      icsLines.push(`DTEND:${formatIcsDate(endDate)}`);
+      icsLines.push(`SUMMARY:${escapeIcs(entry.subject)}`);
+      if (entry.room) icsLines.push(`LOCATION:${escapeIcs(entry.room)}`);
+      const desc = [entry.teacher, entry.notes].filter(Boolean).join(' - ');
+      if (desc) icsLines.push(`DESCRIPTION:${escapeIcs(desc)}`);
+      icsLines.push(`UID:${Date.now()}-${slot.id}@timetablepro`);
+      icsLines.push('END:VEVENT');
+    });
+
+    icsLines.push('END:VCALENDAR');
+
+    const blob = new Blob([icsLines.join('\r\n')], { type: 'text/calendar' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `timetable-${dayKey.toLowerCase()}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function formatIcsDate(date) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}T${pad(date.getHours())}${pad(date.getMinutes())}00`;
+  }
+
+  function escapeIcs(str) {
+    return str.replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
+  }
+
+  // Bell alert notifications
+  function requestNotificationPermission() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+  }
+
+  function checkBellAlert() {
+    if (!state.preferences.bellAlerts) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+    const now = new Date();
+    const dayKey = getDayKey(now);
+    if (!dayKey) return;
+
+    const currentMinute = now.getHours() * 60 + now.getMinutes();
+    if (currentMinute === lastBellMinute) return;
+
+    for (const slot of slots) {
+      if (!isClassSlot(slot)) continue;
+      if (slot.start === currentMinute) {
+        const entry = getEntry(dayKey, slot.id);
+        const title = entry && entry.subject ? entry.subject : slot.label;
+        new Notification('Class Starting', {
+          body: `${title} is starting now`,
+          icon: 'icons/icon-192.svg',
+          tag: 'bell-alert'
+        });
+        if (navigator.vibrate) navigator.vibrate(200);
+        lastBellMinute = currentMinute;
+        break;
+      }
+    }
+  }
+
+  // SW update toast
+  function showUpdateToast() {
+    if (dom.updateToast) {
+      dom.updateToast.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        dom.updateToast.classList.add('visible');
+      });
+    }
+  }
+
+  function hideUpdateToast() {
+    if (dom.updateToast) {
+      dom.updateToast.classList.remove('visible');
+      setTimeout(() => {
+        dom.updateToast.classList.add('hidden');
+      }, 300);
+    }
+  }
 })();
+
