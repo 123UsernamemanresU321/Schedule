@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2a9d8f">
+  <title>Timetable Pro</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">TP</div>
+      <div>
+        <p class="eyebrow">Timetable Pro</p>
+        <h1>School day, tuned live</h1>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="clock" aria-live="polite">
+        <div class="clock-time" id="clockTime">--:--:--</div>
+        <div class="clock-date" id="clockDate">Loading...</div>
+      </div>
+      <div class="header-actions">
+        <button class="ghost-button" id="themeToggle" type="button" aria-label="Toggle theme">Theme: System</button>
+        <button class="ghost-button" id="examToggle" type="button" aria-pressed="false">Exam mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <section class="column column-left">
+      <article class="card now-card" aria-live="polite">
+        <div class="card-header">
+          <h2>Now</h2>
+          <span class="badge" id="nowBadge">Loading</span>
+        </div>
+        <div class="card-body">
+          <div class="headline" id="nowTitle">Loading</div>
+          <div class="subline" id="nowMeta"></div>
+          <div class="progress-track" id="nowProgressTrack" role="progressbar" aria-label="Current slot progress" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill" id="nowProgress"></div>
+          </div>
+          <div class="countdown" id="nowCountdown"></div>
+        </div>
+      </article>
+
+      <article class="card next-card" aria-live="polite">
+        <div class="card-header">
+          <h2>Next class</h2>
+          <span class="badge" id="nextBadge">Loading</span>
+        </div>
+        <div class="card-body">
+          <div class="headline" id="nextTitle">Loading</div>
+          <div class="subline" id="nextMeta"></div>
+          <div class="countdown" id="nextCountdown"></div>
+        </div>
+      </article>
+
+      <article class="card tools-card">
+        <h2>Quick tools</h2>
+        <label class="field">
+          <span>Search timetable</span>
+          <input id="filterInput" type="search" placeholder="Subject, teacher, room" aria-label="Search timetable">
+        </label>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="hideNonMatches">
+            <span>Hide non-matches</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="hideFree">
+            <span>Hide free periods</span>
+          </label>
+        </div>
+        <div class="tool-row">
+          <button class="pill-button" id="weekViewBtn" type="button">Week view</button>
+          <button class="pill-button" id="todayViewBtn" type="button">Today view</button>
+          <button class="pill-button" id="printBtn" type="button">Print</button>
+        </div>
+        <div class="tool-row">
+          <button class="danger-button" id="resetBtn" type="button">Reset to default</button>
+        </div>
+      </article>
+
+      <article class="card install-card hidden" id="installCard" aria-live="polite">
+        <h2>Install Timetable Pro</h2>
+        <p>Keep the timetable offline and one tap away.</p>
+        <div class="tool-row">
+          <button class="pill-button" id="installBtn" type="button">Install app</button>
+          <button class="ghost-button" id="dismissInstall" type="button">Later</button>
+        </div>
+      </article>
+    </section>
+
+    <section class="column column-right">
+      <article class="card view-card">
+        <div class="view-tabs" role="tablist" aria-label="Timetable views">
+          <button role="tab" id="tabWeek" aria-controls="weekView" aria-selected="true" type="button">Week</button>
+          <button role="tab" id="tabToday" aria-controls="todayView" aria-selected="false" type="button">Today</button>
+        </div>
+
+        <section id="weekView" class="view active" role="tabpanel" tabindex="0">
+          <div class="view-header">
+            <div>
+              <h2>Week view</h2>
+              <p class="muted">Click any slot to edit. Breaks and lunch are fixed.</p>
+            </div>
+            <div class="view-actions">
+              <button class="ghost-button" id="duplicateOpen" type="button">Duplicate day</button>
+            </div>
+          </div>
+          <div id="weekGrid" class="week-grid" aria-label="Weekly timetable"></div>
+        </section>
+
+        <section id="todayView" class="view" role="tabpanel" tabindex="0">
+          <div class="view-header">
+            <div>
+              <h2>Today</h2>
+              <p class="muted" id="todaySubtitle">Loading</p>
+            </div>
+          </div>
+          <ol id="todayTimeline" class="timeline" aria-live="polite"></ol>
+        </section>
+      </article>
+
+      <article class="card manage-card">
+        <h2>Manage timetable</h2>
+        <div class="manage-grid">
+          <div class="manage-block">
+            <h3>Duplicate day</h3>
+            <label class="field">
+              <span>From</span>
+              <select id="copyFromDay" aria-label="Copy from day"></select>
+            </label>
+            <label class="field">
+              <span>To</span>
+              <select id="copyToDay" aria-label="Copy to day"></select>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="copyToAll">
+              <span>Copy to all days</span>
+            </label>
+            <button class="pill-button" id="copyDayBtn" type="button">Duplicate</button>
+          </div>
+
+          <div class="manage-block">
+            <h3>Import and export</h3>
+            <button class="pill-button" id="exportBtn" type="button">Export JSON</button>
+            <label class="file-input">
+              <input type="file" id="importFile" accept="application/json">
+              <span>Import JSON</span>
+            </label>
+            <div class="status-text" id="importStatus" role="status"></div>
+          </div>
+
+          <div class="manage-block">
+            <h3>Theme</h3>
+            <div class="theme-options" role="radiogroup" aria-label="Theme preference">
+              <label>
+                <input type="radio" name="theme" value="system" checked>
+                <span>System</span>
+              </label>
+              <label>
+                <input type="radio" name="theme" value="light">
+                <span>Light</span>
+              </label>
+              <label>
+                <input type="radio" name="theme" value="dark">
+                <span>Dark</span>
+              </label>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="examToggleAlt">
+              <span>Exam mode</span>
+            </label>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <dialog id="editorDialog" aria-labelledby="editorTitle">
+    <form id="editorForm" method="dialog">
+      <div class="dialog-header">
+        <h2 id="editorTitle">Edit slot</h2>
+        <button type="button" id="editorClose" class="ghost-button" aria-label="Close">Close</button>
+      </div>
+      <div class="dialog-body">
+        <p id="editorSlotInfo" class="muted"></p>
+        <div class="form-grid">
+          <label>
+            Subject
+            <input type="text" id="editSubject" maxlength="40" autocomplete="off">
+          </label>
+          <label>
+            Room
+            <input type="text" id="editRoom" maxlength="20" autocomplete="off">
+          </label>
+          <label>
+            Teacher
+            <input type="text" id="editTeacher" maxlength="30" autocomplete="off">
+          </label>
+          <label class="full-width">
+            Notes
+            <textarea id="editNotes" rows="3" maxlength="160"></textarea>
+          </label>
+        </div>
+        <div class="color-row">
+          <label class="toggle">
+            <input type="checkbox" id="editColorToggle">
+            <span>Use custom color for this subject</span>
+          </label>
+          <input type="color" id="editColor" value="#2a9d8f" aria-label="Subject color">
+          <button type="button" class="ghost-button" id="resetColorBtn">Reset subject color</button>
+        </div>
+        <div id="editorHelp" class="status-text" role="status"></div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="ghost-button" id="clearSlotBtn">Clear slot</button>
+        <div class="dialog-actions">
+          <button type="button" class="ghost-button" id="editorCancel">Cancel</button>
+          <button type="submit" class="pill-button" id="editorSave">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
